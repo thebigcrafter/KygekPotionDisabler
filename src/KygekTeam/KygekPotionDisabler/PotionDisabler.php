@@ -35,7 +35,6 @@ use pocketmine\utils\TextFormat;
 use ReflectionException;
 use ReflectionProperty;
 use function array_filter;
-use function array_walk;
 use function basename;
 use function explode;
 use function in_array;
@@ -181,21 +180,7 @@ class PotionDisabler extends PluginBase implements Listener {
 	 * @throws ReflectionException
 	 */
 	private function removePotionCrafting(string $property) : void {
-		$craftingManager = $this->getServer()->getCraftingManager();
-		$reflection = new ReflectionProperty(CraftingManager::class, $property);
-		$reflection->setAccessible(true);
-		$recipes = $reflection->getValue($craftingManager);
-		if (!is_array($recipes)) {
-			return;
-		}
-		array_walk($recipes, static function (mixed &$value) : void {
-			if (!is_array($value)) {
-				$value = [];
-				return;
-			}
-			$value = array_filter($value, static fn (mixed $recipe) : bool => !self::isPotionRecipe($recipe));
-		});
-		$reflection->setValue($craftingManager, $recipes);
+		$this->filterCraftingManagerProperty($property, true);
 	}
 
 	/**
@@ -204,17 +189,34 @@ class PotionDisabler extends PluginBase implements Listener {
 	 * @throws ReflectionException
 	 */
 	private function removePotionCraftingIndex() : void {
+		$this->filterCraftingManagerProperty("craftingRecipeIndex", false);
+	}
+
+	/**
+	 * Filters potion recipes from a private CraftingManager collection.
+	 *
+	 * Grouped collections contain arrays of recipes, while the client index is flat.
+	 *
+	 * @throws ReflectionException
+	 */
+	private function filterCraftingManagerProperty(string $property, bool $grouped) : void {
 		$craftingManager = $this->getServer()->getCraftingManager();
-		$reflection = new ReflectionProperty(CraftingManager::class, "craftingRecipeIndex");
-		$reflection->setAccessible(true);
+		$reflection = new ReflectionProperty(CraftingManager::class, $property);
 		$recipes = $reflection->getValue($craftingManager);
 		if (!is_array($recipes)) {
 			return;
 		}
-		$reflection->setValue($craftingManager, array_filter(
-			$recipes,
-			static fn (mixed $recipe) : bool => !self::isPotionRecipe($recipe)
-		));
+
+		if ($grouped) {
+			foreach ($recipes as $key => $recipeGroup) {
+				$recipes[$key] = is_array($recipeGroup)
+					? array_filter($recipeGroup, static fn (mixed $recipe) : bool => !self::isPotionRecipe($recipe))
+					: [];
+			}
+		} else {
+			$recipes = array_filter($recipes, static fn (mixed $recipe) : bool => !self::isPotionRecipe($recipe));
+		}
+		$reflection->setValue($craftingManager, $recipes);
 	}
 
 	private static function isPotionRecipe(mixed $recipe) : bool {
