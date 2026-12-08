@@ -12,10 +12,15 @@
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.17",
         "phpstan/phpstan": "^2.1",
-        "axolotl-pm/pocketmine-mp": "5.51.1"
+        "axolotl-pm/pocketmine-mp": "5.52.0"
     },
     "require": {},
     "scripts": {
         "analyse": "phpstan analyse -c phpstan.neon.dist"
+    },
+    "config": {
+        "platform": {
+            "php": "8.4"
+        }
     }
 }
