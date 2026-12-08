@@ -25,9 +25,7 @@ use pocketmine\event\server\CommandEvent;
 use pocketmine\inventory\CreativeInventory;
 use pocketmine\item\ItemTypeIds;
 use pocketmine\item\Potion;
-use pocketmine\item\PotionType;
 use pocketmine\item\SplashPotion;
-use pocketmine\item\VanillaItems;
 use pocketmine\lang\Translatable;
 use pocketmine\nbt\NBT;
 use pocketmine\nbt\tag\CompoundTag;
@@ -38,9 +36,7 @@ use ReflectionException;
 use ReflectionProperty;
 use function array_filter;
 use function array_walk;
-use function array_values;
 use function basename;
-use function count;
 use function explode;
 use function in_array;
 use function is_dir;
@@ -94,9 +90,10 @@ class PotionDisabler extends PluginBase implements Listener {
 	private function removePotionFromCreativeInventory() : void {
 		$creativeInv = CreativeInventory::getInstance();
 
-		foreach (PotionType::cases() as $potionType) {
-			$creativeInv->remove(VanillaItems::POTION()->setType($potionType));
-			$creativeInv->remove(VanillaItems::SPLASH_POTION()->setType($potionType));
+		foreach ($creativeInv->getAll() as $item) {
+			if ($item instanceof Potion || $item instanceof SplashPotion) {
+				$creativeInv->remove($item);
+			}
 		}
 	}
 
@@ -140,30 +137,35 @@ class PotionDisabler extends PluginBase implements Listener {
 					continue;
 				}
 
-				$compoundInventoryTag = $inventoryTag->cast(CompoundTag::class);
-				if ($compoundInventoryTag === null) {
-					continue;
-				}
-
-				$originalItems = $compoundInventoryTag->getValue();
-				$filteredItems = array_filter(
-					$originalItems,
-					static function(CompoundTag $item) : bool {
-						$name = strtolower($item->getString("Name", ""));
-						if ($name === "minecraft:potion" || $name === "minecraft:splash_potion") {
-							return false;
-						}
-
-						$legacyId = $item->getInt("id", -1);
-						return $legacyId !== ItemTypeIds::POTION && $legacyId !== ItemTypeIds::SPLASH_POTION;
+				$itemsToKeep = [];
+				$removedFromInventory = 0;
+				$hasUnexpectedTag = false;
+				foreach ($inventoryTag as $itemTag) {
+					if (!$itemTag instanceof CompoundTag) {
+						$hasUnexpectedTag = true;
+						break;
 					}
-				);
-				if (count($filteredItems) === count($originalItems)) {
+
+					$name = strtolower($itemTag->getString("Name", ""));
+					$legacyId = $itemTag->getInt("id", -1);
+					if (
+						$name === "minecraft:potion" ||
+						$name === "minecraft:splash_potion" ||
+						$legacyId === ItemTypeIds::POTION ||
+						$legacyId === ItemTypeIds::SPLASH_POTION
+					) {
+						++$removedFromInventory;
+						continue;
+					}
+					$itemsToKeep[] = $itemTag;
+				}
+
+				if ($hasUnexpectedTag || $removedFromInventory === 0) {
 					continue;
 				}
 
-				$playerData->setTag($inventoryName, new ListTag(array_values($filteredItems), NBT::TAG_Compound));
-				$removedItems += count($originalItems) - count($filteredItems);
+				$playerData->setTag($inventoryName, new ListTag($itemsToKeep, NBT::TAG_Compound));
+				$removedItems += $removedFromInventory;
 				$changed = true;
 			}
 
